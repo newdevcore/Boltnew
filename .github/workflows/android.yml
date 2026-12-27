@@ -33,7 +33,8 @@ jobs:
           res = Path("app/src/main/res")
           attrs = res / "values/attrs.xml"
           if attrs.exists():
-              root = ET.parse(attrs).getroot()
+              tree = ET.parse(attrs)
+              root = tree.getroot()
               duplicated = {
                   "autoSizeTextType", "actionBarSize", "fontProviderFetchStrategy",
                   "fontStyle", "showDividers", "buttonGravity", "backgroundTintMode",
@@ -42,11 +43,8 @@ jobs:
               for node in list(root):
                   if node.tag == "attr" and node.attrib.get("name") in duplicated:
                       root.remove(node)
-              ET.indent(root, space="    ")
-              ET.ElementTree(root).write(attrs, encoding="utf-8", xml_declaration=True)
+              tree.write(attrs, encoding="utf-8", xml_declaration=True)
 
-          # Decompiler could not resolve these resource IDs. Drop only the broken
-          # theme references; retain the surrounding styles and all app resources.
           for xml in res.glob("values*/*.xml"):
               try:
                   tree = ET.parse(xml)
@@ -54,60 +52,51 @@ jobs:
                   continue
               root = tree.getroot()
               changed = False
-              for node in list(root.iter()):
+              for node in root.iter():
                   for child in list(node):
-                      if child.tag == "item" and ("unknown_ref" in (child.text or "")):
+                      if child.tag == "item" and "unknown_ref" in (child.text or ""):
                           node.remove(child)
                           changed = True
                   if node.tag == "style" and "unknown_ref" in node.attrib.get("parent", ""):
                       node.attrib.pop("parent", None)
                       changed = True
               if changed:
-                  ET.indent(root, space="    ")
                   tree.write(xml, encoding="utf-8", xml_declaration=True)
 
-          # This density-specific file contains only unresolved numeric attr IDs.
-          bad_density_style = res / "values-hdpi/styles.xml"
-          if bad_density_style.exists():
-              bad_density_style.unlink()
-
-          # Restore symbolic values lost by decompilation and remove missing animations.
-          python3 - <<'PY'
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-          p = Path("app/src/main/res/values/styles.xml")
-          if p.exists():
-              tree = ET.parse(p)
+          # Convert decompiler numeric values for known Android enum attributes.
+          enum_maps = {
+              "android:breakStrategy": {"0": "simple", "1": "high_quality"},
+              "android:hyphenationFrequency": {"0": "none"},
+              "android:gravity": {"0x10": "center_vertical", "0x11": "center"},
+              "android:windowSoftInputMode": {"0x20": "adjustNothing"},
+              "android:textAlignment": {"5": "viewStart"},
+              "android:windowLayoutInDisplayCutoutMode": {"3": "shortEdges"},
+          }
+          for xml in res.glob("values*/*.xml"):
+              try:
+                  tree = ET.parse(xml)
+              except ET.ParseError:
+                  continue
               root = tree.getroot()
-              enum_values = {
-                  "android:breakStrategy": {"0": "simple", "1": "high_quality"},
-                  "android:hyphenationFrequency": {"0": "none"},
-                  "android:gravity": {"0x10": "center_vertical", "0x11": "center"},
-                  "android:windowSoftInputMode": {"0x20": "adjustNothing"},
-                  "android:textAlignment": {"5": "viewStart"},
-              }
+              changed = False
               for item in root.iter("item"):
                   name = item.attrib.get("name")
                   value = (item.text or "").strip()
-                  if name in enum_values and value in enum_values[name]:
-                      item.text = enum_values[name][value]
+                  if name in enum_maps and value in enum_maps[name]:
+                      item.text = enum_maps[name][value]
+                      changed = True
                   if name in {
                       "android:activityOpenEnterAnimation", "android:activityOpenExitAnimation",
                       "android:activityCloseEnterAnimation", "android:activityCloseExitAnimation"
-                  } and (item.text or "").strip().startswith("@anim/ridego_"):
+                  } and value.startswith("@anim/ridego_"):
                       item.text = "@null"
-              ET.indent(root, space="    ")
-              tree.write(p, encoding="utf-8", xml_declaration=True)
+                      changed = True
+              if changed:
+                  tree.write(xml, encoding="utf-8", xml_declaration=True)
 
-          p = Path("app/src/main/res/values-v35/styles.xml")
-          if p.exists():
-              tree = ET.parse(p)
-              root = tree.getroot()
-              for item in root.iter("item"):
-                  if item.attrib.get("name") == "android:windowLayoutInDisplayCutoutMode" and (item.text or "").strip() == "3":
-                      item.text = "shortEdges"
-              ET.indent(root, space="    ")
-              tree.write(p, encoding="utf-8", xml_declaration=True)
+          bad_density_style = res / "values-hdpi/styles.xml"
+          if bad_density_style.exists():
+              bad_density_style.unlink()
           PY
       - uses: actions/setup-java@v5
         with:
