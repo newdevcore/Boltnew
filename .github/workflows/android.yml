@@ -34,7 +34,8 @@ jobs:
               root = ET.parse(p).getroot()
               duplicated = {
                   "autoSizeTextType", "actionBarSize", "fontProviderFetchStrategy",
-                  "fontStyle", "showDividers", "buttonGravity", "backgroundTintMode"
+                  "fontStyle", "showDividers", "buttonGravity", "backgroundTintMode",
+                  "displayOptions", "drawableTintMode", "fontProviderFetchTimeout"
               }
               for node in list(root):
                   if node.tag == "attr" and node.attrib.get("name") in duplicated:
