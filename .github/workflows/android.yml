@@ -71,24 +71,43 @@ jobs:
           if bad_density_style.exists():
               bad_density_style.unlink()
 
-          # Restore symbolic values lost by decompilation so AAPT can type-check them.
-          replacements = {
-              "app/src/main/res/values/styles.xml": {
-                  ">0x20</item>": ">adjustNothing</item>",
-                  ">0x10</item>": ">center_vertical</item>",
-                  ">0x11</item>": ">center</item>",
-              },
-              "app/src/main/res/values-v35/styles.xml": {
-                  ">3</item>": ">always</item>",
-              },
-          }
-          for filename, mapping in replacements.items():
-              p = Path(filename)
-              if p.exists():
-                  s = p.read_text(encoding="utf-8")
-                  for old, new in mapping.items():
-                      s = s.replace(old, new)
-                  p.write_text(s, encoding="utf-8")
+          # Restore symbolic values lost by decompilation and remove missing animations.
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          p = Path("app/src/main/res/values/styles.xml")
+          if p.exists():
+              tree = ET.parse(p)
+              root = tree.getroot()
+              enum_values = {
+                  "android:breakStrategy": {"0": "simple", "1": "high_quality"},
+                  "android:hyphenationFrequency": {"0": "none"},
+                  "android:gravity": {"0x10": "center_vertical", "0x11": "center"},
+                  "android:windowSoftInputMode": {"0x20": "adjustNothing"},
+                  "android:textAlignment": {"5": "viewStart"},
+              }
+              for item in root.iter("item"):
+                  name = item.attrib.get("name")
+                  value = (item.text or "").strip()
+                  if name in enum_values and value in enum_values[name]:
+                      item.text = enum_values[name][value]
+                  if name in {
+                      "android:activityOpenEnterAnimation", "android:activityOpenExitAnimation",
+                      "android:activityCloseEnterAnimation", "android:activityCloseExitAnimation"
+                  } and (item.text or "").strip().startswith("@anim/ridego_"):
+                      item.text = "@null"
+              ET.indent(root, space="    ")
+              tree.write(p, encoding="utf-8", xml_declaration=True)
+
+          p = Path("app/src/main/res/values-v35/styles.xml")
+          if p.exists():
+              tree = ET.parse(p)
+              root = tree.getroot()
+              for item in root.iter("item"):
+                  if item.attrib.get("name") == "android:windowLayoutInDisplayCutoutMode" and (item.text or "").strip() == "3":
+                      item.text = "shortEdges"
+              ET.indent(root, space="    ")
+              tree.write(p, encoding="utf-8", xml_declaration=True)
           PY
       - uses: actions/setup-java@v5
         with:
