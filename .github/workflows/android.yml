@@ -24,6 +24,24 @@ jobs:
           test -d /tmp/ridego-import/RideGo-Reconstructed
           rsync -a /tmp/ridego-import/RideGo-Reconstructed/ ./
           rm -rf /tmp/ridego-import
+      - name: Remove library attributes duplicated by Maven dependencies
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          p = Path("app/src/main/res/values/attrs.xml")
+          if p.exists():
+              root = ET.parse(p).getroot()
+              duplicated = {
+                  "autoSizeTextType", "actionBarSize", "fontProviderFetchStrategy",
+                  "fontStyle", "showDividers", "buttonGravity", "backgroundTintMode"
+              }
+              for node in list(root):
+                  if node.tag == "attr" and node.attrib.get("name") in duplicated:
+                      root.remove(node)
+              ET.indent(root, space="    ")
+              ET.ElementTree(root).write(p, encoding="utf-8", xml_declaration=True)
+          PY
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
