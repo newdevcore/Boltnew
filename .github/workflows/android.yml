@@ -24,14 +24,16 @@ jobs:
           test -d /tmp/ridego-import/RideGo-Reconstructed
           rsync -a /tmp/ridego-import/RideGo-Reconstructed/ ./
           rm -rf /tmp/ridego-import
-      - name: Remove library attributes duplicated by Maven dependencies
+      - name: Sanitize decompiled Android resources
         run: |
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           from pathlib import Path
-          p = Path("app/src/main/res/values/attrs.xml")
-          if p.exists():
-              root = ET.parse(p).getroot()
+
+          res = Path("app/src/main/res")
+          attrs = res / "values/attrs.xml"
+          if attrs.exists():
+              root = ET.parse(attrs).getroot()
               duplicated = {
                   "autoSizeTextType", "actionBarSize", "fontProviderFetchStrategy",
                   "fontStyle", "showDividers", "buttonGravity", "backgroundTintMode",
@@ -41,7 +43,52 @@ jobs:
                   if node.tag == "attr" and node.attrib.get("name") in duplicated:
                       root.remove(node)
               ET.indent(root, space="    ")
-              ET.ElementTree(root).write(p, encoding="utf-8", xml_declaration=True)
+              ET.ElementTree(root).write(attrs, encoding="utf-8", xml_declaration=True)
+
+          # Decompiler could not resolve these resource IDs. Drop only the broken
+          # theme references; retain the surrounding styles and all app resources.
+          for xml in res.glob("values*/*.xml"):
+              try:
+                  tree = ET.parse(xml)
+              except ET.ParseError:
+                  continue
+              root = tree.getroot()
+              changed = False
+              for node in list(root.iter()):
+                  for child in list(node):
+                      if child.tag == "item" and ("unknown_ref" in (child.text or "")):
+                          node.remove(child)
+                          changed = True
+                  if node.tag == "style" and "unknown_ref" in node.attrib.get("parent", ""):
+                      node.attrib.pop("parent", None)
+                      changed = True
+              if changed:
+                  ET.indent(root, space="    ")
+                  tree.write(xml, encoding="utf-8", xml_declaration=True)
+
+          # This density-specific file contains only unresolved numeric attr IDs.
+          bad_density_style = res / "values-hdpi/styles.xml"
+          if bad_density_style.exists():
+              bad_density_style.unlink()
+
+          # Restore symbolic values lost by decompilation so AAPT can type-check them.
+          replacements = {
+              "app/src/main/res/values/styles.xml": {
+                  ">0x20</item>": ">adjustNothing</item>",
+                  ">0x10</item>": ">center_vertical</item>",
+                  ">0x11</item>": ">center</item>",
+              },
+              "app/src/main/res/values-v35/styles.xml": {
+                  ">3</item>": ">always</item>",
+              },
+          }
+          for filename, mapping in replacements.items():
+              p = Path(filename)
+              if p.exists():
+                  s = p.read_text(encoding="utf-8")
+                  for old, new in mapping.items():
+                      s = s.replace(old, new)
+                  p.write_text(s, encoding="utf-8")
           PY
       - uses: actions/setup-java@v5
         with:
