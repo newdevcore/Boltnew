@@ -130,6 +130,21 @@ jobs:
               android:description="@string/app_name"/>
           """, encoding="utf-8")
 
+          # The recovered strings table may omit app_name even though service
+          # metadata references it. Guarantee the required label resource.
+          strings = res / "values/strings.xml"
+          strings.parent.mkdir(parents=True, exist_ok=True)
+          if strings.exists():
+              st = ET.parse(strings)
+              sr = st.getroot()
+          else:
+              st = ET.ElementTree(ET.Element("resources"))
+              sr = st.getroot()
+          if not any(x.tag == "string" and x.attrib.get("name") == "app_name" for x in sr):
+              node = ET.SubElement(sr, "string", {"name": "app_name"})
+              node.text = "RideGo"
+              st.write(strings, encoding="utf-8", xml_declaration=True)
+
           # Remove Play Store split-install metadata from the standalone rebuild.
           manifest = Path("app/src/main/AndroidManifest.xml")
           if manifest.exists():
