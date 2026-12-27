@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
+    paths:
+      - 'RideGo-Reconstructed-Workspace.zip'
+      - '.github/workflows/android.yml'
 
 permissions:
   contents: read
@@ -13,6 +16,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Restore project from uploaded archive
+        run: |
+          test -f RideGo-Reconstructed-Workspace.zip || {
+            echo "::error::Upload RideGo-Reconstructed-Workspace.zip to the repository root first."
+            exit 1
+          }
+          mkdir -p /tmp/ridego-import
+          unzip -q RideGo-Reconstructed-Workspace.zip -d /tmp/ridego-import
+          test -d /tmp/ridego-import/RideGo-Reconstructed
+          rsync -a /tmp/ridego-import/RideGo-Reconstructed/ ./
+          rm -rf /tmp/ridego-import
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
