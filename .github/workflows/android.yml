@@ -94,6 +94,59 @@ jobs:
               if changed:
                   tree.write(xml, encoding="utf-8", xml_declaration=True)
 
+          # Restore app-owned resources omitted by the decompiler export.
+          (res / "drawable").mkdir(parents=True, exist_ok=True)
+          icon = res / "drawable/ridego_app_icon.xml"
+          if not icon.exists():
+              icon.write_text("""<?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+              <path android:fillColor="#1565C0" android:pathData="M24,2A22,22 0,1 0,24 46A22,22 0,1 0,24 2"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M10,28L14,17Q15,14 18,14H30Q33,14 34,17L38,28V35H34V32H14V35H10ZM16,27H32L29,18H19ZM17,29A2,2 0,1 0,17 33A2,2 0,1 0,17 29M31,29A2,2 0,1 0,31 33A2,2 0,1 0,31 29"/>
+          </vector>
+          """, encoding="utf-8")
+
+          (res / "xml").mkdir(parents=True, exist_ok=True)
+          for name in ("ridego_diagnostics_paths.xml", "ridego_fiscal_paths.xml"):
+              p = res / "xml" / name
+              if not p.exists():
+                  p.write_text("""<?xml version="1.0" encoding="utf-8"?>
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <files-path name="files" path="."/>
+              <cache-path name="cache" path="."/>
+              <external-files-path name="external_files" path="."/>
+              <external-cache-path name="external_cache" path="."/>
+          </paths>
+          """, encoding="utf-8")
+
+          accessibility = res / "xml/ridego_bolt_accessibility_config.xml"
+          if not accessibility.exists():
+              accessibility.write_text("""<?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewClicked"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:notificationTimeout="100"
+              android:canRetrieveWindowContent="true"
+              android:description="@string/app_name"/>
+          """, encoding="utf-8")
+
+          # Remove Play Store split-install metadata from the standalone rebuild.
+          manifest = Path("app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              tree = ET.parse(manifest)
+              root = tree.getroot()
+              android_ns = "{http://schemas.android.com/apk/res/android}"
+              names = {
+                  "com.android.vending.splits.required", "com.android.vending.splits",
+                  "com.android.vending.derived.apk.id", "com.android.stamp.source",
+                  "com.android.stamp.type"
+              }
+              for parent in root.iter():
+                  for node in list(parent):
+                      if node.tag == "meta-data" and node.attrib.get(android_ns + "name") in names:
+                          parent.remove(node)
+              tree.write(manifest, encoding="utf-8", xml_declaration=True)
+
           bad_density_style = res / "values-hdpi/styles.xml"
           if bad_density_style.exists():
               bad_density_style.unlink()
